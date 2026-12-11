@@ -103,6 +103,27 @@ drawbox=enable='lt(mod(t,1),0.05)':x=0:y=0:w=iw:h=90:color=white@0.85:t=fill[bas
       -f h264 "${outfile}"
 }
 
+generate_h265() {
+    local name=$1 label=$2 bg_name=$3 bg_hex=$4
+    local outfile="livekit_avsync_${name}_video_${bg_name}_1080p25.h265"
+    echo "  ${outfile}"
+    # No B-frames keeps frames in presentation order, so the file can be paced straight onto RTP
+    "${FFMPEG}" -y \
+      -f lavfi -r 25 -t ${DURATION} -i "color=${bg_hex}:size=1920x1080:rate=25" \
+      -loop 1 -t ${DURATION} -i livekit-logo.png \
+      -filter_complex "\
+[0:v]drawtext=fontfile=${FONT}:text='${label}':x=w*0.1:y=h*0.1:fontsize=36:fontcolor=white,\
+drawtext=fontfile=${FONT}:text='%{eif\\:t\\:d}':x=(w-tw)/2:y=(h-th)/2:fontsize=220:fontcolor=white,\
+drawtext=fontfile=${FONT}:text='%{pts\\:hms}':x=w*0.9-tw:y=h*0.1:fontsize=28:fontcolor=white,\
+drawbox=enable='lt(mod(t,1),0.05)':x=0:y=0:w=iw:h=90:color=white@0.85:t=fill[basev];\
+[1:v]scale=-1:100[logo];\
+[basev][logo]overlay=shortest=1:x=main_w*0.1:y=main_h*0.9-overlay_h,format=yuv420p[v]" \
+      -map "[v]" -an \
+      -c:v libx265 -pix_fmt yuv420p -profile:v main -bf 0 \
+      -x265-params "keyint=50:min-keyint=50:scenecut=0:no-open-gop=1:bframes=0:repeat-headers=1" \
+      -f hevc "${outfile}"
+}
+
 generate_vp8() {
     local name=$1 label=$2 bg_name=$3 bg_hex=$4
     local outfile="livekit_avsync_${name}_video_${bg_name}_1080p24.vp8.ivf"
@@ -282,6 +303,7 @@ for i in "${!NAMES[@]}"; do
     want h264 && generate_h264  "${NAMES[$i]}" "${LABELS[$i]}" "${BG_NAMES[$i]}" "${BG_HEX[$i]}"
     want opus && generate_opus  "${NAMES[$i]}" "${BEEP_FREQS[$i]}" "${BG_FREQS[$i]}"
     if [ "${NAMES[$i]}" = "p0" ]; then
+        want h265 && generate_h265  "${NAMES[$i]}" "${LABELS[$i]}" "${BG_NAMES[$i]}" "${BG_HEX[$i]}"
         want vp8  && generate_vp8   "${NAMES[$i]}" "${LABELS[$i]}" "${BG_NAMES[$i]}" "${BG_HEX[$i]}"
         want vp9  && generate_vp9   "${NAMES[$i]}" "${LABELS[$i]}" "${BG_NAMES[$i]}" "${BG_HEX[$i]}"
         want av1  && generate_av1   "${NAMES[$i]}" "${LABELS[$i]}" "${BG_NAMES[$i]}" "${BG_HEX[$i]}"
